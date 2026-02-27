@@ -1,0 +1,108 @@
+import cv2
+import numpy as np
+import mediapipe as mp
+
+# Initialize MediaPipe
+mp_hands = mp.solutions.hands
+hands = mp_hands.Hands(min_detection_confidence=0.7,
+                       min_tracking_confidence=0.7)
+mp_draw = mp.solutions.drawing_utils
+
+# Start camera
+cap = cv2.VideoCapture(0)
+cap.set(3, 640)  # width
+cap.set(4, 480)   # height
+
+canvas = None
+prev_x, prev_y = 0, 0
+current_color = (255, 0, 255)  # Default Purple
+
+# 🎨 Color Palette
+colors = [
+    (255, 0, 255),   # Purple
+    (255, 0, 0),     # Blue
+    (0, 255, 0),     # Green
+    (0, 255, 255),   # Yellow
+    (0, 0, 0)        # Eraser
+]
+
+color_names = ["PURPLE", "BLUE", "GREEN", "YELLOW", "ERASER"]
+
+while True:
+    success, frame = cap.read()
+    if not success:
+        break
+
+    frame = cv2.flip(frame, 1)
+
+    if canvas is None:
+        canvas = np.zeros_like(frame)
+
+    # 🟣 Draw Palette Background
+    cv2.rectangle(frame, (0, 0), (800, 70), (40, 40, 40), -1)
+
+    # 🟣 Draw Palette Buttons
+    for i, color in enumerate(colors):
+        x_start = 20 + i * 150
+        x_end = x_start + 120
+
+        cv2.rectangle(frame, (x_start, 10), (x_end, 60), color, -1)
+        cv2.putText(frame, color_names[i],
+                    (x_start + 10, 50),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5, (255, 255, 255), 1)
+
+    # Hand detection
+    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    result = hands.process(rgb)
+
+    if result.multi_hand_landmarks:
+        for hand_landmarks in result.multi_hand_landmarks:
+
+            x = int(hand_landmarks.landmark[8].x * frame.shape[1])
+            y = int(hand_landmarks.landmark[8].y * frame.shape[0])
+
+            cv2.circle(frame, (x, y), 8, (255, 255, 255), -1)
+
+            # If finger is in palette area
+            if y < 70:
+                prev_x, prev_y = 0, 0
+
+                for i in range(len(colors)):
+                    x_start = 20 + i * 150
+                    x_end = x_start + 120
+
+                    if x_start < x < x_end:
+                        current_color = colors[i]
+
+            else:
+                if prev_x == 0 and prev_y == 0:
+                    prev_x, prev_y = x, y
+
+                cv2.line(canvas, (prev_x, prev_y), (x, y),
+                         current_color, 5)
+                prev_x, prev_y = x, y
+
+            mp_draw.draw_landmarks(frame, hand_landmarks,
+                                   mp_hands.HAND_CONNECTIONS)
+    else:
+        prev_x, prev_y = 0, 0
+
+    # Merge canvas with frame
+    gray = cv2.cvtColor(canvas, cv2.COLOR_BGR2GRAY)
+    _, mask = cv2.threshold(gray, 20, 255, cv2.THRESH_BINARY)
+    mask_inv = cv2.bitwise_not(mask)
+
+    frame_bg = cv2.bitwise_and(frame, frame, mask=mask_inv)
+    canvas_fg = cv2.bitwise_and(canvas, canvas, mask=mask)
+
+    final = cv2.add(frame_bg, canvas_fg)
+
+    cv2.imshow("Air Canvas", final)
+
+    # Press ESC to exit
+    if cv2.waitKey(1) & 0xFF == 27:
+        break
+
+cap.release()
+cv2.destroyAllWindows()
